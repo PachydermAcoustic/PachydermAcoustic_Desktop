@@ -1,0 +1,9 @@
+<Project>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)..\..\PachydermAcoustic_Rhinoceros\ScottPlot_EtoPlot*.cs" Link="Plotting\%(Filename)%(Extension)" />
+    <PackageReference Include="ScottPlot" Version="5.1.59" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="3.119.0" Condition="'$(DesktopPlatform)' == 'Windows'" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.0" Condition="'$(DesktopPlatform)' == 'Linux'" />
+    <PackageReference Include="SkiaSharp.NativeAssets.macOS" Version="3.119.0" Condition="'$(DesktopPlatform)' == 'macOS'" />
+  </ItemGroup>
+</Project>

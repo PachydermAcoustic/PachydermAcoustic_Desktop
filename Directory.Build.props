@@ -1,0 +1,24 @@
+<Project>
+  <PropertyGroup>
+    <DesktopPlatform Condition="'$(DesktopPlatform)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">Windows</DesktopPlatform>
+    <DesktopPlatform Condition="'$(DesktopPlatform)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">macOS</DesktopPlatform>
+    <DesktopPlatform Condition="'$(DesktopPlatform)' == ''">Linux</DesktopPlatform>
+    <TargetFramework>net7.0</TargetFramework>
+    <TargetFramework Condition="'$(DesktopPlatform)' == 'Windows'">net7.0-windows</TargetFramework>
+    <UseWPF Condition="'$(DesktopPlatform)' == 'Windows'">true</UseWPF>
+    <MacBuildBundle Condition="'$(DesktopPlatform)' == 'macOS' and !$([MSBuild]::IsOSPlatform('OSX'))">false</MacBuildBundle>
+    <MacBundleRuntimeIdentifiers Condition="'$(DesktopPlatform)' == 'macOS' and '$(MacBundleRuntimeIdentifiers)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">$(NETCoreSdkRuntimeIdentifier)</MacBundleRuntimeIdentifiers>
+    <OutputType>WinExe</OutputType>
+    <EnableWindowsTargeting Condition="'$(DesktopPlatform)' == 'Windows'">true</EnableWindowsTargeting>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UniversalProject>$(MSBuildThisFileDirectory)..\..\PachydermAcoustic_Core\Pachyderm_Acoustic_Universal\Pachyderm_Acoustic_Universal\Pachyderm_Acoustic_Universal.csproj</UniversalProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)DesktopApplication.cs" Link="DesktopApplication.cs" />
+    <ProjectReference Include="$(UniversalProject)" AdditionalProperties="UseRhinoEto=false" />
+    <PackageReference Include="Eto.Forms" Version="2.8.3" />
+    <PackageReference Include="Eto.Platform.Wpf" Version="2.8.3" Condition="'$(DesktopPlatform)' == 'Windows'" />
+    <PackageReference Include="Eto.Platform.Gtk" Version="2.8.3" Condition="'$(DesktopPlatform)' == 'Linux'" />
+    <PackageReference Include="Eto.Platform.Mac64" Version="2.8.3" Condition="'$(DesktopPlatform)' == 'macOS'" />
+  </ItemGroup>
+</Project>

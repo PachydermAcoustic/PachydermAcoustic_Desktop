@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <DesignerSources>..\..\..\PachydermAcoustic_Rhinoceros</DesignerSources>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(DesignerSources)\Pach_Absorption_Designer.cs;$(DesignerSources)\Pach_Absorption_Designer.Designer.cs;$(DesignerSources)\Pach_Absorption_Filter_Fitter.cs;$(DesignerSources)\VisualizeGraph.cs" Link="Designer\%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Import Project="..\Plotting.props" />
+</Project>

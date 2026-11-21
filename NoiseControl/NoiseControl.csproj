@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <EmbeddedResource Include="GrasshopperWorksheet.ghx" LogicalName="GrasshopperWorksheet.ghx" />
+    <Compile Include="../../../Pachyderm_Noise_Control/Worksheet/Network.cs" Link="Network.cs" />
+    <EmbeddedResource Include="..\..\..\PachydermAcoustic_Rhinoceros\Resources\LogoOSplash.png" LogicalName="OraseSplash.png" />
+    <EmbeddedResource Include="..\..\..\PachydermAcoustic_Rhinoceros\Resources\Icon1.png" LogicalName="Pachyderm.png" />
+    <ProjectReference Include="..\..\..\Pachyderm_Noise_Control\Pachyderm_Noise_Control\Pachyderm_Noise_Control.csproj"
+                      AdditionalProperties="SkipLocalDeployment=true;UseRhinoEto=false" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(DesktopPlatform)' == 'macOS'">
+    <DefineConstants>$(DefineConstants);PACH_GPU_MAC</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Update="ThirdParty/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="ViewportShaders/*" LogicalName="ViewportShaders.%(Filename)%(Extension)" />
+    <PackageReference Include="Eto.Veldrid" Version="0.2.0" />
+    <PackageReference Include="Eto.Veldrid.Wpf" Version="0.2.0" Condition="'$(DesktopPlatform)' == 'Windows'" />
+    <PackageReference Include="Eto.Veldrid.Gtk" Version="0.2.0" Condition="'$(DesktopPlatform)' == 'Linux'" />
+    <PackageReference Include="Eto.Veldrid.Mac64" Version="0.2.0" Condition="'$(DesktopPlatform)' == 'macOS'" />
+    <PackageReference Include="Veldrid.SPIRV" Version="1.0.15" />
+  </ItemGroup>
+  <Import Project="..\Plotting.props" />
+</Project>
