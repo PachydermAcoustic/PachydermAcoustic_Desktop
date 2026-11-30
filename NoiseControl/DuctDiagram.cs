@@ -1,5 +1,24 @@
-﻿using Eto.Drawing;
+﻿//'Pachyderm-Acoustic: Geometrical Acoustics for Rhinoceros (GPL)
+//'
+//'This file is part of Pachyderm-Acoustic.
+//'
+//'Copyright (c) 2008-2026, Open Research in Acoustical Science and Education, Inc. - a 501(c)3 nonprofit
+//'Pachyderm-Acoustic is free software; you can redistribute it and/or modify
+//'it under the terms of the GNU General Public License as published
+//'by the Free Software Foundation; either version 3 of the License, or
+//'(at your option) any later version.
+//'Pachyderm-Acoustic is distributed in the hope that it will be useful,
+//'but WITHOUT ANY WARRANTY; without even the implied warranty of
+//'MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+//'GNU General Public License for more details.
+//'
+//'You should have received a copy of the GNU General Public
+//'License along with Pachyderm-Acoustic; if not, write to the Free Software
+//'Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+
+using Eto.Drawing;
 using Eto.Forms;
+using Pachyderm_Noise_Control;
 
 namespace Pachyderm.Desktop.Noise;
 
@@ -35,6 +54,9 @@ internal sealed class DuctDiagram : Drawable
     private PointF dragOffset;
     private string activePort;
     private ContextMenu palette;
+    private bool panning;
+    private PointF panOrigin;
+    private RectangleF? visibleArea;
 
     internal event Action<Step> Selected;
     internal event Action<Component, string> AddRequested;
@@ -46,6 +68,8 @@ internal sealed class DuctDiagram : Drawable
     internal float Zoom => zoom;
     internal event Action<float, PointF> ZoomRequested;
     internal event Action<Step> CenterRequested;
+    internal event Action PanStarted;
+    internal event Action<PointF> PanRequested;
     internal RectangleF NodeBounds(Step step) => Card(step);
 
     internal RectangleF ContentBounds()
@@ -61,6 +85,13 @@ internal sealed class DuctDiagram : Drawable
 
     internal PointF CanvasPoint(PointF point) =>
         new(point.X * zoom + viewPadding.Width, point.Y * zoom + viewPadding.Height);
+
+    internal void SetVisibleArea(RectangleF area)
+    {
+        if (visibleArea == area) return;
+        visibleArea = area;
+        Invalidate();
+    }
 
     internal void SetViewportSize(Size size)
     {
@@ -214,6 +245,7 @@ internal sealed class DuctDiagram : Drawable
         {
             foreach (Component kind in Enum.GetValues<Component>())
             {
+                if (kind == Component.Vav && !VavCatalog.HasBundledCatalog) continue;
                 if (HasInlet(kind) != (port != null)) continue;
                 if (kind == Component.Outlet && steps.Any(step => step.Upstream.Trim() == port)) continue;
                 var item = new ButtonMenuItem { Text = ComponentName(kind) };
@@ -474,9 +506,12 @@ internal sealed class DuctDiagram : Drawable
         using var transform = g.SaveTransformState();
         g.TranslateTransform(viewPadding.Width, viewPadding.Height);
         g.ScaleTransform(zoom);
-        var clip = new RectangleF((e.ClipRectangle.X - viewPadding.Width) / zoom, (e.ClipRectangle.Y - viewPadding.Height) / zoom,
-            e.ClipRectangle.Width / zoom, e.ClipRectangle.Height / zoom);
-        using var pen = new Pen(Accent, 2);
+        // Some backends invalidate the entire scrollable canvas. Restrict work
+        // to the actual viewport as well as the native paint clip.
+        var visible = visibleArea.HasValue ? RectangleF.Intersect(e.ClipRectangle, visibleArea.Value) : e.ClipRectangle;
+        var clip = new RectangleF((visible.X - viewPadding.Width) / zoom, (visible.Y - viewPadding.Height) / zoom,
+            visible.Width / zoom, visible.Height / zoom);
+        using var pen = new Pen(Accent, Math.Max(2, 0.7f / zoom));
         foreach (var wire in wires)
             if (wire.Bounds.Intersects(clip))
                 g.DrawPath(pen, wire.Path);
@@ -489,6 +524,9 @@ internal sealed class DuctDiagram : Drawable
             g.FillRectangle(Colors.White, card);
             g.FillRectangle(step == selected ? Accent : Ink, card.X, card.Y, card.Width, 19);
             g.DrawRectangle(step == selected ? Accent : Border, card);
+            // At overview scale text is smaller than a few pixels. Draw the
+            // connected card silhouettes instead of thousands of unreadable cells.
+            if (zoom < 0.25f) continue;
             string title = string.IsNullOrWhiteSpace(step.Name) ? ComponentName(step.Kind) : step.Name;
             DrawTitle(g, step, $"#{step.Id}  {title}", card);
             g.DrawText(detailFont, Ink, card.X + 10, card.Y + 21, ComponentName(step.Kind));
@@ -507,6 +545,7 @@ internal sealed class DuctDiagram : Drawable
                 PaintPort(g, outlet, id == activePort ? Colors.DarkOrange : connected.Contains(id) ? Accent : Colors.White);
                 g.DrawText(detailFont, Ink, outlet.X - 37, outlet.Y - 8, $"Out {port}");
             }
+            if (zoom < 0.65f) continue;
             DrawSpectrum(g, step, card);
             int flowCount = FlowRowCount(step);
             for (int row = 0; row < flowCount; row++)
@@ -605,6 +644,15 @@ internal sealed class DuctDiagram : Drawable
         var location = DiagramPoint(e.Location);
         clickNode = null;
         dragMoved = false;
+        if ((e.Buttons & MouseButtons.Primary) != 0 && (e.Modifiers & Keys.Shift) != 0)
+        {
+            panning = true;
+            panOrigin = PointToScreen(e.Location);
+            PanStarted?.Invoke();
+            CaptureMouse();
+            e.Handled = true;
+            return;
+        }
         bool context = (e.Buttons & MouseButtons.Alternate) != 0;
         if (!context && (e.Buttons & MouseButtons.Primary) == 0) return;
 
@@ -656,6 +704,20 @@ internal sealed class DuctDiagram : Drawable
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        if (panning)
+        {
+            if ((e.Buttons & MouseButtons.Primary) == 0)
+            {
+                panning = false;
+                if (IsMouseCaptured) ReleaseMouseCapture();
+                return;
+            }
+            // Screen coordinates stay fixed while scrolling moves the canvas.
+            var point = PointToScreen(e.Location);
+            PanRequested?.Invoke(new PointF(point.X - panOrigin.X, point.Y - panOrigin.Y));
+            e.Handled = true;
+            return;
+        }
         if (dragging == null) return;
         if ((e.Buttons & MouseButtons.Primary) == 0)
         {
@@ -678,6 +740,13 @@ internal sealed class DuctDiagram : Drawable
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
+        if (panning)
+        {
+            panning = false;
+            if (IsMouseCaptured) ReleaseMouseCapture();
+            e.Handled = true;
+            return;
+        }
         var clicked = !dragMoved ? clickNode : null;
         clickNode = null;
         FinishDrag();
@@ -686,7 +755,7 @@ internal sealed class DuctDiagram : Drawable
 
     protected override void OnMouseWheel(MouseEventArgs e)
     {
-        if ((e.Modifiers & Keys.Control) != 0)
+        if (e.Delta.Height != 0)
         {
             ZoomRequested?.Invoke(MathF.Pow(1.15f, e.Delta.Height), e.Location);
             e.Handled = true;

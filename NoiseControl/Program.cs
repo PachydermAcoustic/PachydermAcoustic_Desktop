@@ -1,4 +1,22 @@
-﻿using System.IO;
+﻿//'Pachyderm-Acoustic: Geometrical Acoustics for Rhinoceros (GPL)
+//'
+//'This file is part of Pachyderm-Acoustic.
+//'
+//'Copyright (c) 2008-2026, Open Research in Acoustical Science and Education, Inc. - a 501(c)3 nonprofit
+//'Pachyderm-Acoustic is free software; you can redistribute it and/or modify
+//'it under the terms of the GNU General Public License as published
+//'by the Free Software Foundation; either version 3 of the License, or
+//'(at your option) any later version.
+//'Pachyderm-Acoustic is distributed in the hope that it will be useful,
+//'but WITHOUT ANY WARRANTY; without even the implied warranty of
+//'MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+//'GNU General Public License for more details.
+//'
+//'You should have received a copy of the GNU General Public
+//'License along with Pachyderm-Acoustic; if not, write to the Free Software
+//'Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+
+using System.IO;
 using System.ComponentModel;
 using Eto.Drawing;
 using Eto.Forms;
@@ -27,24 +45,23 @@ internal static class Program
 
 internal sealed class Worksheet : Form
 {
+    private const string DiagramNavigation = "Shift-drag to pan · Scroll to zoom · Right-click the diagram or a duct outlet to add components.";
     private static readonly string[] Columns =
     {
         "Item / port", "Quantity", "63 Hz", "125 Hz", "250 Hz", "500 Hz",
         "1 kHz", "2 kHz", "4 kHz", "8 kHz", "CFM", "FPM", "ΔP (in. w.g.)"
     };
-    private static readonly JsonSerializerOptions Json = new()
-    {
-        WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() }
-    };
+    private static readonly JsonSerializerOptions Json = DesignStudy.Json;
     private Calculation currentCalculation;
     private DuctMcpServer mcpServer;
+    private McpHttpsConnection mcpHttps;
+    private McpHttpsOptions httpsOptions = new();
     private readonly GridView components = new();
     private readonly DuctDiagram diagram = new();
     private readonly Scrollable diagramScroll = new() { ExpandContentWidth = true, ExpandContentHeight = true };
     private readonly Label diagramZoom = new() { Text = "100%", Width = 58, TextAlignment = TextAlignment.Center };
     private readonly NoiseGraph noiseGraph = new(Columns.Skip(2).Take(8));
-    private readonly Label diagramStatus = new() { Text = "Right-click the diagram or a duct outlet to add components." };
+    private readonly Label diagramStatus = new() { Text = DiagramNavigation };
     private readonly TextArea calculationStatus = new() { ReadOnly = true, Wrap = true };
     private readonly TabPage outputPage = new() { Text = "Output" };
     private readonly UITimer calculationTimer = new() { Interval = 0.25 };
@@ -62,6 +79,10 @@ internal sealed class Worksheet : Form
     private readonly Label scaleStatus = new();
     private IReadOnlyList<DuctSection> sections = Array.Empty<DuctSection>();
     private List<Step> steps = new();
+    private DesignStudy study = DesignStudy.Create(new());
+    private readonly AlternativesPanel alternatives = new();
+    private Calculation baselineCalculation;
+    private string baselineError;
     private IReadOnlyList<string[]> displayedResults = Array.Empty<string[]>();
     internal Worksheet()
     {
@@ -125,8 +146,12 @@ internal sealed class Worksheet : Form
         diagram.Selected += step => SelectComponent(step, syncGrid: true);
         diagram.CenterRequested += CenterDiagramOn;
         diagram.ZoomRequested += (factor, point) => ZoomDiagram(factor, point);
+        Point panStart = default;
+        diagram.PanStarted += () => panStart = diagramScroll.ScrollPosition;
+        diagram.PanRequested += delta => diagramScroll.ScrollPosition = new Point(
+            Math.Max(0, panStart.X - (int)delta.X), Math.Max(0, panStart.Y - (int)delta.Y));
         diagram.PortSelected += port => diagramStatus.Text = port == null
-            ? "Right-click the diagram or a duct outlet to add components."
+            ? DiagramNavigation
             : $"Outlet {port} selected. Add or insert a component, or click an inlet to connect.";
         diagram.AddRequested += (kind, port) => Guard(() => Add(kind, port));
         diagram.SpreadsheetRequested += step => Guard(() => ExportSpreadsheet(step));
@@ -164,7 +189,7 @@ internal sealed class Worksheet : Form
         calculationTimer.Elapsed += (_, _) => Calculate();
         Closed += (_, _) =>
         {
-            mcpServer?.Dispose();
+            StopMcp();
             calculationTimer.Stop();
             calculationTimer.Dispose();
             orase.Dispose();
@@ -174,7 +199,7 @@ internal sealed class Worksheet : Form
 
         var diagramPage = new DynamicLayout { Spacing = new Size(6, 6) };
         var zoomOut = new Button { Text = "−", Width = 30, ToolTip = "Zoom out" };
-        var zoomIn = new Button { Text = "+", Width = 30, ToolTip = "Zoom in (Ctrl + mouse wheel also zooms)" };
+        var zoomIn = new Button { Text = "+", Width = 30, ToolTip = "Zoom in (mouse wheel also zooms)" };
         var locate = new Button { Text = "Locate nodes", ToolTip = "Fit all diagram nodes in the view" };
         zoomOut.Click += (_, _) => ZoomDiagram(0.8f);
         zoomIn.Click += (_, _) => ZoomDiagram(1.25f);
@@ -183,7 +208,14 @@ internal sealed class Worksheet : Form
         diagramStatus.Wrap = WrapMode.Word;
         diagramPage.Add(diagramStatus);
         diagramScroll.Content = diagram;
-        diagramScroll.SizeChanged += (_, _) => diagram.SetViewportSize(diagramScroll.ClientSize);
+        void UpdateDiagramViewport()
+        {
+            var size = diagramScroll.ClientSize;
+            diagram.SetViewportSize(size);
+            diagram.SetVisibleArea(new RectangleF(diagramScroll.ScrollPosition, size));
+        }
+        diagramScroll.SizeChanged += (_, _) => UpdateDiagramViewport();
+        diagramScroll.Scroll += (_, _) => UpdateDiagramViewport();
         diagramPage.Add(diagramScroll, xscale: true, yscale: true);
         var views = new TabControl();
         views.Pages.Add(new TabPage { Text = "Duct diagram", Content = diagramPage });
@@ -227,7 +259,7 @@ internal sealed class Worksheet : Form
         modelControls.Add(InputLayout.Horizontal(new GroupBox { Text = "Model display", Content = displayControls },
             new GroupBox { Text = "Color scale", Content = scaleControls }));
         modelControls.AddSeparateRow(new Label { Text = "Click a component to edit · Right-click a component to add" }, null);
-        modelControls.AddSeparateRow(new Label { Text = "Left drag to orbit · Right drag to pan · Scroll to zoom" }, null);
+        modelControls.AddSeparateRow(new Label { Text = "Left drag to orbit · Shift-left or right drag to pan · Scroll to zoom · Double-click to center" }, null);
         var modelLayout = new DynamicLayout { Spacing = new Size(6, 4) };
         modelLayout.Add(modelViewport, xscale: true, yscale: true);
         modelLayout.Add(new Scrollable { Content = modelControls, Height = 140, Border = BorderType.None,
@@ -237,12 +269,47 @@ internal sealed class Worksheet : Form
         {
             if (views.SelectedPage == modelPage) modelViewport.SetRooms(steps, SelectedStep());
         };
+        var alternativesPage = new TabPage { Text = "Alternatives", Content = alternatives };
+        var designViews = new TabControl();
+        alternatives.CompareRequested += () => designViews.SelectedPage = alternativesPage;
+        alternatives.SwitchRequested += id => Guard(() => SwitchAlternative(id));
+        alternatives.DuplicateRequested += () => Guard(() => DuplicateAlternative(study.Active));
+        alternatives.BaselineDuplicateRequested += () => Guard(() => DuplicateAlternative(study.Baseline ??
+            throw new InvalidOperationException("Save a baseline first.")));
+        alternatives.CaptureRequested += name => Guard(() =>
+        {
+            if (currentCalculation == null && steps.Count > 0) Calculate();
+            if (currentCalculation == null) throw new InvalidOperationException("Calculate a valid model before saving its baseline.");
+            RememberCurrentRooms();
+            study.CaptureBaseline(name);
+            baselineCalculation = null; baselineError = null;
+            alternatives.LoadStudy(study);
+            UpdateComparison();
+        });
+        alternatives.RenameRequested += name => Guard(() =>
+        {
+            study.Rename(name); alternatives.LoadStudy(study); UpdateComparison();
+        });
+        alternatives.RemoveRequested += () => Guard(() =>
+        {
+            if (MessageBox.Show(this, $"Remove the alternative '{study.Active.Name}'? The baseline will be kept.",
+                "Remove alternative", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            study.RemoveActive(); SetSteps(study.Active.Steps);
+        });
+        alternatives.LimitsChanged += UpdateComparison;
+        noiseGraph.ComparisonChanged += UpdateComparison;
         var workspace = new Splitter { Orientation = Orientation.Vertical, Position = 325, Panel1MinimumSize = 150, Panel2MinimumSize = 300,
             Panel1 = editor, Panel2 = noiseGraph };
         var top = new Splitter { Orientation = Orientation.Horizontal, Position = 650, Panel1MinimumSize = 340, Panel2MinimumSize = 490, Panel1 = views, Panel2 = workspace };
         var layout = new DynamicLayout { Padding = 8, Spacing = new Size(6, 6) };
-        Menu = CreateMenus(views);
-        noiseGraph.ShowResults += () => views.SelectedIndex = views.Pages.IndexOf(mapPage);
+        designViews.Pages.Add(new TabPage { Text = "Model", Content = top });
+        designViews.Pages.Add(alternativesPage);
+        Menu = CreateMenus(views, () => designViews.SelectedPage = alternativesPage, () => designViews.SelectedIndex = 0);
+        noiseGraph.ShowResults += () =>
+        {
+            designViews.SelectedIndex = 0;
+            views.SelectedIndex = views.Pages.IndexOf(mapPage);
+        };
         noiseGraph.RoomGeometryChanged += () => modelViewport.SetRooms(steps, SelectedStep());
         noiseGraph.RoomRenamed += step =>
         {
@@ -254,13 +321,14 @@ internal sealed class Worksheet : Form
             diagram.Invalidate();
             modelViewport.Invalidate();
         };
-        layout.Add(top, xscale: true, yscale: true);
+        layout.Add(alternatives.Header);
+        layout.Add(designViews, xscale: true, yscale: true);
         Content = layout;
         export.Executed += (_, _) => Guard(Export);
         SetSteps(Example());
     }
 
-    private MenuBar CreateMenus(TabControl views)
+    private MenuBar CreateMenus(TabControl views, Action compareDesigns, Action showModel)
     {
         var common = Application.Instance.CommonModifier;
         ButtonMenuItem Item(string title, Action action, Keys shortcut = Keys.None)
@@ -271,12 +339,13 @@ internal sealed class Worksheet : Form
         }
 
         var file = new ButtonMenuItem { Text = "&File" };
-        file.Items.Add(Item("&New", () => SetSteps(new List<Step>()), common | Keys.N));
+        file.Items.Add(Item("&New", () => LoadStudy(DesignStudy.Create(new())), common | Keys.N));
         file.Items.Add(Item("&Open…", Open, common | Keys.O));
         file.Items.Add(Item("&Save…", Save, common | Keys.S));
-        file.Items.Add(Item("Open example", () => SetSteps(Example())));
+        file.Items.Add(Item("Open example", () => LoadStudy(DesignStudy.Create(Example()))));
         file.Items.Add(new SeparatorMenuItem());
         file.Items.Add(new ButtonMenuItem(export));
+        file.Items.Add(Item("Export current worksheet JSON…", ExportWorksheet));
         file.Items.Add(Item("Export Grasshopper…", ExportGrasshopper));
         file.Items.Add(Item("Export selected component to Excel…", () =>
         {
@@ -292,15 +361,17 @@ internal sealed class Worksheet : Form
         edit.Items.Add(Item("Remove component", Remove));
         var view = new ButtonMenuItem { Text = "&View" };
         view.Items.Add(Item("Arrange diagram", diagram.Tidy));
+        view.Items.Add(Item("Compare designs", compareDesigns));
         for (int i = 0; i < views.Pages.Count; i++)
         {
             int index = i;
-            view.Items.Add(Item(views.Pages[index].Text, () => views.SelectedIndex = index));
+            view.Items.Add(Item(views.Pages[index].Text, () => { showModel(); views.SelectedIndex = index; }));
         }
 
         var tools = new ButtonMenuItem { Text = "&Tools" };
         tools.Items.Add(Item("Connect an AI (MCP)…", StartMcp));
-        tools.Items.Add(Item("Stop MCP server", StopMcp));
+        tools.Items.Add(Item("MCP HTTPS settings…", ConfigureMcpHttps));
+        tools.Items.Add(Item("Stop MCP servers", StopMcp));
         var menu = new MenuBar { Items = { file, edit, view, tools } };
         menu.HelpItems.Add(Item("Noise Control help", () => MessageBox.Show(this,
             "Right-click the diagram to add a source, equipment, or room. Right-click a duct outlet to add a fitting.\n\n" +
@@ -328,8 +399,103 @@ internal sealed class Worksheet : Form
 
     private void StopMcp()
     {
+        mcpHttps?.Dispose();
+        mcpHttps = null;
         mcpServer?.Dispose();
         mcpServer = null;
+    }
+
+    private void ConfigureMcpHttps()
+    {
+        using var dialog = new Dialog { Title = "MCP HTTPS", ClientSize = new Size(680, 620), Resizable = true };
+        var endpoint = new TextBox { Text = httpsOptions.Endpoint, Width = 380 };
+        var bind = new TextBox { Text = httpsOptions.BindAddress, Width = 180 };
+        var certificate = new TextBox { Text = httpsOptions.CertificatePath, Width = 260 };
+        var password = new PasswordBox { Width = 380 };
+        var requireKey = new CheckBox { Text = "Require API key", Checked = httpsOptions.RequireApiKey };
+        var header = new DropDown { Width = 160 };
+        header.Items.Add("X-API-Key"); header.Items.Add("Authorization");
+        header.SelectedIndex = httpsOptions.ApiKeyHeader == "Authorization" ? 1 : 0;
+        var key = new PasswordBox { Width = 380 };
+        var authHelp = new Label { Wrap = WrapMode.Word };
+        var generate = new Button { Text = "Generate and copy key" };
+        generate.Click += (_, _) =>
+        {
+            key.Text = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+            Clipboard.Instance.Text = key.Text;
+        };
+        var copy = new Button { Text = "Copy key" };
+        copy.Click += (_, _) => Clipboard.Instance.Text = key.Text;
+        void KeyControls()
+        {
+            header.Enabled = key.Enabled = generate.Enabled = copy.Enabled = requireKey.Checked == true;
+            authHelp.Text = requireKey.Checked == true ? "Clients must supply the configured key in the selected header."
+                : "Without authentication, any client reaching the endpoint can read and edit the active worksheet.";
+        }
+        requireKey.CheckedChanged += (_, _) => KeyControls();
+        KeyControls();
+        var browse = new Button { Text = "Browse…" };
+        browse.Click += (_, _) =>
+        {
+            using var picker = new OpenFileDialog();
+            picker.Filters.Add(new FileFilter("TLS certificate", ".pfx", ".p12"));
+            if (picker.ShowDialog(dialog) == DialogResult.Ok) certificate.Text = picker.FileName;
+        };
+        var status = new Label { Text = mcpHttps?.IsRunning == true ? "HTTPS is running. Restart to apply changed settings." : "HTTPS is off.", Wrap = WrapMode.Word };
+        var start = new Button { Text = "Start / restart HTTPS" };
+        var stop = new Button { Text = "Stop HTTPS" };
+        var close = new Button { Text = "Close" };
+        close.Click += (_, _) => dialog.Close();
+        stop.Click += async (_, _) =>
+        {
+            start.Enabled = stop.Enabled = close.Enabled = false;
+            try { if (mcpHttps != null) await mcpHttps.Stop(); mcpHttps = null; status.Text = "HTTPS is off. The local MCP server remains available."; }
+            catch (Exception error) { status.Text = error.Message; }
+            finally { start.Enabled = stop.Enabled = close.Enabled = true; }
+        };
+        dialog.Closing += (_, e) => { if (!start.Enabled) e.Cancel = true; };
+        start.Click += async (_, _) =>
+        {
+            start.Enabled = stop.Enabled = close.Enabled = false;
+            try
+            {
+                var options = new McpHttpsOptions
+                {
+                    Endpoint = endpoint.Text.Trim(), BindAddress = bind.Text.Trim(), CertificatePath = certificate.Text,
+                    RequireApiKey = requireKey.Checked == true, ApiKeyHeader = header.SelectedIndex == 1 ? "Authorization" : "X-API-Key"
+                };
+                options.Validate(key.Text);
+                if (mcpHttps != null) await mcpHttps.Stop();
+                mcpHttps = null;
+                if (mcpServer?.IsRunning != true) { mcpServer?.Dispose(); mcpServer = new DuctMcpServer(CallMcp); }
+                // Allow the old host to release its listening socket before restarting.
+                status.Text = "Starting HTTPS…";
+                mcpHttps = await McpHttpsConnection.Start(options, key.Text, password.Text);
+                httpsOptions = options;
+                status.Text = $"Running: {options.Endpoint}\n" + (options.RequireApiKey
+                    ? options.ApiKeyHeader == "Authorization" ? "Send Authorization: Bearer <key>." : "Send X-API-Key: <key>."
+                    : "API-key authentication is disabled. Clients reaching this endpoint can read and edit the active worksheet.");
+            }
+            catch (Exception error) { status.Text = error.Message; }
+            finally { start.Enabled = stop.Enabled = close.Enabled = true; }
+        };
+        var layout = new DynamicLayout { Padding = 12, Spacing = new Size(8, 8) };
+        layout.Add(new Label { Text = "HTTPS is optional and starts only when requested. It serves the same active worksheet as local MCP.", Wrap = WrapMode.Word });
+        layout.Add(InputLayout.Row("Client endpoint", endpoint));
+        layout.Add(InputLayout.Row("Bind IP address", bind));
+        layout.Add(InputLayout.Row("TLS certificate", InputLayout.Horizontal(certificate, browse)));
+        layout.Add(InputLayout.Row("Certificate password", password));
+        layout.Add(requireKey);
+        layout.Add(authHelp);
+        layout.Add(InputLayout.Row("API-key header", header));
+        layout.Add(InputLayout.Row("API key", key));
+        layout.Add(InputLayout.Horizontal(generate, copy));
+        layout.Add(new Label { Text = "Copilot Studio needs a reachable HTTPS address and a trusted certificate. Keys/passwords are kept only for this session. A copied key remains on your clipboard until replaced.", Wrap = WrapMode.Word });
+        layout.Add(status);
+        layout.Add(null, yscale: true);
+        layout.Add(InputLayout.Horizontal(start, stop, close));
+        dialog.Content = new Scrollable { Content = layout };
+        dialog.ShowModal(this);
     }
 
     private async Task<object> CallMcp(string name, JsonElement args, CancellationToken token)
@@ -708,6 +874,7 @@ internal sealed class Worksheet : Form
         var step = SelectedStep();
         noiseGraph.SetComponentSpectrum(step, currentCalculation,
             DownstreamRunSpectra.Read(step, steps, currentCalculation));
+        UpdateComparison();
     }
 
     private void ZoomDiagram(float factor, PointF? pointer = null)
@@ -762,6 +929,8 @@ internal sealed class Worksheet : Form
         noiseGraph.ResetRoomSources();
         ClearCalculation();
         steps = document;
+        study.Active.Steps = document;
+        alternatives.LoadStudy(study);
         if (fit) modelViewport.Fit();
         diagram.ClearPort();
         RefreshRows(select);
@@ -797,7 +966,7 @@ internal sealed class Worksheet : Form
                 throw new InvalidOperationException("A terminal outlet can only be added at the end of a run.");
         }
 
-        var step = CreateStep(steps.Count == 0 ? 1 : checked(steps.Max(row => row.Id) + 1), type, upstream);
+        var step = CreateStep(study.AllocateComponentId(), type, upstream);
         ComponentDefaults.Inherit(step, steps, currentCalculation);
         steps.Add(step);
         diagram.PlaceNewNode(step, FindUpstreamComponent(upstream), downstream);
@@ -977,10 +1146,7 @@ internal sealed class Worksheet : Form
         using var dialog = new OpenFileDialog();
         dialog.Filters.Add(new FileFilter("Duct worksheets", ".json"));
         if (dialog.ShowDialog(this) != DialogResult.Ok) return;
-        var loaded = JsonSerializer.Deserialize<List<Step>>(File.ReadAllText(dialog.FileName), Json);
-        if (loaded == null || loaded.Any(step => step == null || step.Upstream == null || !Enum.IsDefined(step.Kind)) || loaded.Any(step => step.Id <= 0) || loaded.Select(step => step.Id).Distinct().Count() != loaded.Count)
-            throw new InvalidDataException("The file does not contain a valid component list.");
-        SetSteps(loaded);
+        LoadStudy(DesignStudy.Read(File.ReadAllText(dialog.FileName)));
     }
 
     private void Save()
@@ -988,7 +1154,60 @@ internal sealed class Worksheet : Form
         using var dialog = new SaveFileDialog();
         dialog.Filters.Add(new FileFilter("Duct worksheets", ".json"));
         if (dialog.ShowDialog(this) == DialogResult.Ok)
+        {
+            RememberCurrentRooms();
+            File.WriteAllText(dialog.FileName, JsonSerializer.Serialize(study, Json));
+        }
+    }
+
+    private void ExportWorksheet()
+    {
+        using var dialog = new SaveFileDialog { FileName = study.Active.Name + ".json" };
+        dialog.Filters.Add(new FileFilter("Single duct worksheet", ".json"));
+        if (dialog.ShowDialog(this) == DialogResult.Ok)
             File.WriteAllText(dialog.FileName, JsonSerializer.Serialize(steps, Json));
+    }
+
+    private void LoadStudy(DesignStudy value)
+    {
+        study = value;
+        baselineCalculation = null; baselineError = null;
+        SetSteps(study.Active.Steps);
+    }
+
+    private void DuplicateAlternative(DesignAlternative source)
+    {
+        RememberCurrentRooms();
+        study.Duplicate(source);
+        SetSteps(study.Active.Steps, select: SelectedStep()?.Id);
+    }
+
+    private void SwitchAlternative(Guid id)
+    {
+        if (id == study.ActiveId) return;
+        if (!study.Alternatives.Any(item => item.Id == id)) throw new ArgumentException("Alternative not found.");
+        RememberCurrentRooms();
+        int? selected = SelectedStep()?.Id;
+        study.ActiveId = id;
+        SetSteps(study.Active.Steps, select: selected);
+    }
+
+    private void RememberCurrentRooms()
+    {
+        if (currentCalculation != null) study.RememberRooms(noiseGraph.CompletedRoomSpectra());
+    }
+
+    private void UpdateComparison()
+    {
+        RememberCurrentRooms();
+        if (study.Baseline != null && baselineCalculation == null && baselineError == null && currentCalculation != null)
+        {
+            try { baselineCalculation = Network.Solve(CalculationOrder(study.Baseline.Steps)); }
+            catch (Exception error) { baselineError = "Baseline: " + error.Message; }
+        }
+        var result = AlternativeComparison.Build(study, SelectedStep(), baselineCalculation, currentCalculation);
+        if (baselineError != null) result.Notes.Add(baselineError);
+        alternatives.ShowComparison(result);
     }
 
     private void ExportSpreadsheet(Step step)

@@ -1,18 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
-    <EmbeddedResource Include="GrasshopperWorksheet.ghx" LogicalName="GrasshopperWorksheet.ghx" />
-    <Compile Include="../../../Pachyderm_Noise_Control/Worksheet/Network.cs" Link="Network.cs" />
+    <Compile Include="../NoiseControl.McpHttps/McpHttpsOptions.cs" Link="McpHttpsOptions.cs" />
+    <Compile Include="../../../Pachyderm_Noise_Control/Shared/Network.cs" Link="Shared\Network.cs" />
     <EmbeddedResource Include="..\..\..\PachydermAcoustic_Rhinoceros\Resources\LogoOSplash.png" LogicalName="OraseSplash.png" />
     <EmbeddedResource Include="..\..\..\PachydermAcoustic_Rhinoceros\Resources\Icon1.png" LogicalName="Pachyderm.png" />
-    <ProjectReference Include="..\..\..\Pachyderm_Noise_Control\Pachyderm_Noise_Control\Pachyderm_Noise_Control.csproj"
-                      AdditionalProperties="SkipLocalDeployment=true;UseRhinoEto=false" />
+    <ProjectReference Include="..\..\..\Pachyderm_Noise_Control\Pachyderm_Noise_Control\Pachyderm_Noise_Control.csproj" AdditionalProperties="SkipLocalDeployment=true;UseRhinoEto=false" />
   </ItemGroup>
   <PropertyGroup Condition="'$(DesktopPlatform)' == 'macOS'">
     <DefineConstants>$(DefineConstants);PACH_GPU_MAC</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
-    <None Update="ThirdParty/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="ViewportShaders/*" LogicalName="ViewportShaders.%(Filename)%(Extension)" />
+    <None Remove="GrasshopperWorksheet.ghx" />
     <PackageReference Include="Eto.Veldrid" Version="0.2.0" />
     <PackageReference Include="Eto.Veldrid.Wpf" Version="0.2.0" Condition="'$(DesktopPlatform)' == 'Windows'" />
     <PackageReference Include="Eto.Veldrid.Gtk" Version="0.2.0" Condition="'$(DesktopPlatform)' == 'Linux'" />
@@ -20,4 +19,18 @@
     <PackageReference Include="Veldrid.SPIRV" Version="1.0.15" />
   </ItemGroup>
   <Import Project="..\Plotting.props" />
+  <!-- A separate .NET 8 host keeps ASP.NET out of the .NET 7 desktop and libraries. -->
+  <Target Name="BuildMcpHttpsHost" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
+    <MSBuild Projects="../NoiseControl.McpHttps/NoiseControl.McpHttps.csproj" Targets="Restore;Build" Condition="'$(NoBuild)' != 'true'" Properties="Configuration=$(Configuration);Platform=AnyCPU" RemoveProperties="TargetFramework;RuntimeIdentifier;OutputPath;IntermediateOutputPath;BaseIntermediateOutputPath;DesktopPlatform" />
+    <ItemGroup>
+      <McpHttpsFiles Include="../NoiseControl.McpHttps/bin/$(Configuration)/net8.0/*.dll;../NoiseControl.McpHttps/bin/$(Configuration)/net8.0/*.deps.json;../NoiseControl.McpHttps/bin/$(Configuration)/net8.0/*.runtimeconfig.json" />
+    </ItemGroup>
+    <Error Condition="!Exists('../NoiseControl.McpHttps/bin/$(Configuration)/net8.0/NoiseControl.McpHttps.dll')" Text="Build NoiseControl.McpHttps before publishing with --no-build." />
+    <Copy SourceFiles="@(McpHttpsFiles)" DestinationFolder="$(TargetDir)McpHttps" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="PublishMcpHttpsHost" AfterTargets="ComputeFilesToPublish" DependsOnTargets="BuildMcpHttpsHost">
+    <ItemGroup>
+      <ResolvedFileToPublish Include="@(McpHttpsFiles)" RelativePath="McpHttps/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
 </Project>

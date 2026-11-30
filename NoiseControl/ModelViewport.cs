@@ -1,4 +1,22 @@
-﻿using System.Numerics;
+﻿//'Pachyderm-Acoustic: Geometrical Acoustics for Rhinoceros (GPL)
+//'
+//'This file is part of Pachyderm-Acoustic.
+//'
+//'Copyright (c) 2008-2026, Open Research in Acoustical Science and Education, Inc. - a 501(c)3 nonprofit
+//'Pachyderm-Acoustic is free software; you can redistribute it and/or modify
+//'it under the terms of the GNU General Public License as published
+//'by the Free Software Foundation; either version 3 of the License, or
+//'(at your option) any later version.
+//'Pachyderm-Acoustic is distributed in the hope that it will be useful,
+//'but WITHOUT ANY WARRANTY; without even the implied warranty of
+//'MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+//'GNU General Public License for more details.
+//'
+//'You should have received a copy of the GNU General Public
+//'License along with Pachyderm-Acoustic; if not, write to the Free Software
+//'Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+
+using System.Numerics;
 using Eto.Drawing;
 using Eto.Forms;
 using Eto.Veldrid;
@@ -27,6 +45,8 @@ internal sealed class ModelViewport : VeldridSurface
     private float yaw = -0.8f, pitch = 0.55f, zoom = 1;
     private PointF pan, last;
     private MouseButtons drag;
+    private bool panGesture;
+    private int? centeredComponent;
     private bool ductsChanged = true, roomsChanged = true, labelsChanged = true, needsFrame = true;
     private bool disposed, renderFailed;
     private int queuedFrame;
@@ -39,6 +59,7 @@ internal sealed class ModelViewport : VeldridSurface
     {
         Draw += (_, _) => RequestFrame();
         Resize += (_, _) => Invalidate();
+        MouseDoubleClick += (_, e) => CenterClickedComponent(e);
     }
 
     internal static void RegisterPlatform()
@@ -236,9 +257,34 @@ internal sealed class ModelViewport : VeldridSurface
 
     internal void Fit()
     {
+        centeredComponent = null;
         pan = default;
         zoom = 1;
+        UpdateBounds();
+    }
+
+    internal bool CenterOnComponent(int id)
+    {
+        if (!TryComponentCenter(id, out var target)) return false;
+        centeredComponent = id;
+        center = target;
+        pan = default;
         Invalidate();
+        return true;
+    }
+
+    private bool TryComponentCenter(int id, out Vector3 target)
+    {
+        var min = new Vector3(float.PositiveInfinity);
+        var max = new Vector3(float.NegativeInfinity);
+        foreach (var section in pickSections)
+            if (section.Id == id) { min = Vector3.Min(min, section.Min); max = Vector3.Max(max, section.Max); }
+        foreach (var room in rooms)
+            if (room.Step.Id == id)
+                foreach (var corner in room.Faces.SelectMany(face => face))
+                { min = Vector3.Min(min, corner); max = Vector3.Max(max, corner); }
+        target = min + (max - min) / 2;
+        return IsFinite(target);
     }
 
     private void UpdateBounds()
@@ -256,6 +302,11 @@ internal sealed class ModelViewport : VeldridSurface
         {
             center = min + (max - min) / 2;
             radius = Math.Max(0.1f, (max - min).Length() / 2);
+        }
+        if (centeredComponent.HasValue)
+        {
+            if (TryComponentCenter(centeredComponent.Value, out var target)) center = target;
+            else centeredComponent = null;
         }
         Invalidate();
     }
@@ -437,6 +488,7 @@ internal sealed class ModelViewport : VeldridSurface
         base.OnMouseDown(e);
         if ((e.Buttons & (MouseButtons.Primary | MouseButtons.Alternate | MouseButtons.Middle)) == 0) return;
         drag = e.Buttons;
+        panGesture = (e.Modifiers & Keys.Shift) != 0;
         last = pressed = e.Location;
         moved = false;
         Focus();
@@ -452,7 +504,7 @@ internal sealed class ModelViewport : VeldridSurface
         moved = true;
         float x = e.Location.X - last.X, y = e.Location.Y - last.Y;
         last = e.Location;
-        if ((drag & MouseButtons.Primary) != 0)
+        if ((drag & MouseButtons.Primary) != 0 && !panGesture)
         {
             yaw -= x * 0.008f;
             pitch = Math.Clamp(pitch + y * 0.008f, -1.55f, 1.55f);
@@ -468,13 +520,25 @@ internal sealed class ModelViewport : VeldridSurface
         var button = drag;
         drag = MouseButtons.None;
         if (IsMouseCaptured) ReleaseMouseCapture();
-        if (!moved && button != MouseButtons.None)
+        if (!moved && !panGesture && button != MouseButtons.None)
         {
             int? component = PickComponent(e.Location);
             if ((button & MouseButtons.Alternate) != 0) ContextRequested?.Invoke(component, e.Location);
             else if ((button & MouseButtons.Primary) != 0 && component.HasValue)
                 ComponentSelected?.Invoke(component.Value);
         }
+    }
+
+    private void CenterClickedComponent(MouseEventArgs e)
+    {
+        if ((e.Buttons & MouseButtons.Primary) == 0 || (e.Modifiers & Keys.Shift) != 0) return;
+        int? component = PickComponent(e.Location);
+        if (!component.HasValue) return;
+        drag = MouseButtons.None;
+        if (IsMouseCaptured) ReleaseMouseCapture();
+        ComponentSelected?.Invoke(component.Value);
+        CenterOnComponent(component.Value);
+        e.Handled = true;
     }
 
     protected override void OnMouseWheel(MouseEventArgs e)

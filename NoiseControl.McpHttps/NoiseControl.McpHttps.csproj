@@ -1,0 +1,13 @@
+<Project>
+  <!-- Isolate HTTPS hosting from desktop, Eto, Rhino and acoustics dependencies. -->
+  <PropertyGroup><ImportDirectoryBuildProps>false</ImportDirectoryBuildProps></PropertyGroup>
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk.Web" />
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>NoiseControl.McpHttps</AssemblyName>
+    <UseAppHost>false</UseAppHost>
+  </PropertyGroup>
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk.Web" />
+</Project>

@@ -1,3 +1,21 @@
+//'Pachyderm-Acoustic: Geometrical Acoustics for Rhinoceros (GPL)
+//'
+//'This file is part of Pachyderm-Acoustic.
+//'
+//'Copyright (c) 2008-2026, Open Research in Acoustical Science and Education, Inc. - a 501(c)3 nonprofit
+//'Pachyderm-Acoustic is free software; you can redistribute it and/or modify
+//'it under the terms of the GNU General Public License as published
+//'by the Free Software Foundation; either version 3 of the License, or
+//'(at your option) any later version.
+//'Pachyderm-Acoustic is distributed in the hope that it will be useful,
+//'but WITHOUT ANY WARRANTY; without even the implied warranty of
+//'MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+//'GNU General Public License for more details.
+//'
+//'You should have received a copy of the GNU General Public
+//'License along with Pachyderm-Acoustic; if not, write to the Free Software
+//'Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+
 using Eto.Drawing;
 using Eto.Forms;
 using Hare.Geometry;
@@ -90,13 +108,26 @@ internal sealed class RoomEstimateInput : Panel
 
     internal RoomSoundLevels Calculate(bool atReceiver, Point min, Point max)
     {
-        var model = Model;
-        var spectrum = Network.Numbers(bands.Text, 8);
-        var roomConstants = roomData.SelectedIndex == 0
-            ? RoomSound.RoomConstants(dimension.Value, spectrum)
-            : RoomSound.EffectiveAreasFromRt60(dimension.Value, spectrum);
+        var settings = new RoomSettings();
+        Store(settings);
+        return Calculate(Model, settings, atReceiver, min, max);
+    }
+
+    internal static RoomSoundLevels Calculate(Calculation model, RoomSettings settings)
+    {
+        var center = Network.Numbers(settings.Center, 3);
+        var (min, max) = RectangularRoomTrace.RoomBounds(new Point(center[0], center[1], center[2]), Network.Numbers(settings.Dimensions, 3));
+        return Calculate(model, settings, settings.PredictionMode == 2, min, max);
+    }
+
+    private static RoomSoundLevels Calculate(Calculation model, RoomSettings settings, bool atReceiver, Point min, Point max)
+    {
+        var spectrum = Network.Numbers(settings.EstimateBands, 8);
+        var roomConstants = settings.EstimateBasis == 0
+            ? RoomSound.RoomConstants(settings.EstimateDimension, spectrum)
+            : RoomSound.EffectiveAreasFromRt60(settings.EstimateDimension, spectrum);
         var outlets = model.RoomOutlets.Where(outlet => RectangularRoomTrace.IsInside(outlet, min, max))
-            .Select(outlet => new RoomSound.PointSource(outlet.Position, outlet.Power, directivity.Value))
+            .Select(outlet => new RoomSound.PointSource(outlet.Position, outlet.Power, settings.OutletDirectivity))
             .Concat(model.RadiatingEquipment.Where(equipment => RectangularRoomTrace.IsInside(equipment, min, max))
                 .Select(equipment => new RoomSound.PointSource(equipment.Position, equipment.Power))).ToArray();
         var breakout = new List<DuctBreakoutSegment>();
@@ -107,7 +138,7 @@ internal sealed class RoomEstimateInput : Panel
         if (outlets.Length == 0 && breakout.Count == 0)
             throw new ArgumentException("No model sources radiate into this room.");
         if (!atReceiver) return RoomSound.Diffuse(roomConstants, outlets, breakout);
-        var xyz = Network.Numbers(receiver.Text, 3);
+        var xyz = Network.Numbers(settings.EstimateReceiver, 3);
         return RoomSound.AtReceiver(roomConstants, new Point(xyz[0], xyz[1], xyz[2]), outlets, breakout);
     }
 

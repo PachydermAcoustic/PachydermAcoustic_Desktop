@@ -1,3 +1,21 @@
+//'Pachyderm-Acoustic: Geometrical Acoustics for Rhinoceros (GPL)
+//'
+//'This file is part of Pachyderm-Acoustic.
+//'
+//'Copyright (c) 2008-2026, Open Research in Acoustical Science and Education, Inc. - a 501(c)3 nonprofit
+//'Pachyderm-Acoustic is free software; you can redistribute it and/or modify
+//'it under the terms of the GNU General Public License as published
+//'by the Free Software Foundation; either version 3 of the License, or
+//'(at your option) any later version.
+//'Pachyderm-Acoustic is distributed in the hope that it will be useful,
+//'but WITHOUT ANY WARRANTY; without even the implied warranty of
+//'MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+//'GNU General Public License for more details.
+//'
+//'You should have received a copy of the GNU General Public
+//'License along with Pachyderm-Acoustic; if not, write to the Free Software
+//'Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+
 using System.Globalization;
 using System.IO;
 using System.IO.Pipes;
@@ -26,38 +44,57 @@ internal sealed class DuctMcpServer : IDisposable
 
     private static NamedPipeServerStream CreatePipe() =>
         new(PipePrefix + Environment.ProcessId.ToString(CultureInfo.InvariantCulture), PipeDirection.InOut,
-            1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
 
     private static async Task Serve(NamedPipeServerStream pipe,
         Func<string, JsonElement, CancellationToken, Task<object>> call, CancellationToken token)
     {
+        var clients = new List<Task>();
         try
         {
-            using (pipe)
-            using (token.Register(pipe.Dispose))
+            while (!token.IsCancellationRequested)
             {
-                while (!token.IsCancellationRequested)
-                {
+                using (token.Register(pipe.Dispose))
                     await pipe.WaitForConnectionAsync(token).ConfigureAwait(false);
-                    try
-                    {
-                        using var reader = new StreamReader(pipe, Utf8, leaveOpen: true);
-                        using var writer = new StreamWriter(pipe, Utf8, leaveOpen: true) { AutoFlush = true };
-                        string line;
-                        while ((line = await reader.ReadLineAsync(token).ConfigureAwait(false)) != null)
-                        {
-                            var response = await Dispatch(line, call, token).ConfigureAwait(false);
-                            if (response != null)
-                                await writer.WriteLineAsync(JsonSerializer.Serialize(response).AsMemory(), token).ConfigureAwait(false);
-                        }
-                    }
-                    catch (IOException) when (!token.IsCancellationRequested) { }
-                    if (!token.IsCancellationRequested) pipe.Disconnect();
-                }
+                // Each transport has its own connection. A persistent stdio client
+                // must not prevent the HTTPS bridge from reaching the same tools.
+                clients.Add(ServeClient(pipe, call, token));
+                clients.RemoveAll(client => client.IsCompletedSuccessfully);
+                pipe = CreatePipe();
             }
         }
         catch (Exception error) when (token.IsCancellationRequested &&
             error is OperationCanceledException or ObjectDisposedException or IOException) { }
+        finally
+        {
+            pipe.Dispose();
+            await Task.WhenAll(clients).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task ServeClient(NamedPipeServerStream pipe,
+        Func<string, JsonElement, CancellationToken, Task<object>> call, CancellationToken token)
+    {
+        using (pipe)
+        using (token.Register(pipe.Dispose))
+        {
+            try
+            {
+                using var reader = new StreamReader(pipe, Utf8, leaveOpen: true);
+                using var writer = new StreamWriter(pipe, Utf8, leaveOpen: true) { AutoFlush = true };
+                string line;
+                while ((line = await reader.ReadLineAsync(token).ConfigureAwait(false)) != null)
+                {
+                    var response = await Dispatch(line, call, token).ConfigureAwait(false);
+                    if (response != null)
+                        await writer.WriteLineAsync(JsonSerializer.Serialize(response).AsMemory(), token).ConfigureAwait(false);
+                }
+            }
+            catch (IOException) { }
+            catch (Exception error) when (token.IsCancellationRequested &&
+                error is OperationCanceledException or ObjectDisposedException) { }
+        }
     }
 
     private static async Task<object> Dispatch(string line,

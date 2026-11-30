@@ -1,8 +1,27 @@
+//'Pachyderm-Acoustic: Geometrical Acoustics for Rhinoceros (GPL)
+//'
+//'This file is part of Pachyderm-Acoustic.
+//'
+//'Copyright (c) 2008-2026, Open Research in Acoustical Science and Education, Inc. - a 501(c)3 nonprofit
+//'Pachyderm-Acoustic is free software; you can redistribute it and/or modify
+//'it under the terms of the GNU General Public License as published
+//'by the Free Software Foundation; either version 3 of the License, or
+//'(at your option) any later version.
+//'Pachyderm-Acoustic is distributed in the hope that it will be useful,
+//'but WITHOUT ANY WARRANTY; without even the implied warranty of
+//'MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+//'GNU General Public License for more details.
+//'
+//'You should have received a copy of the GNU General Public
+//'License along with Pachyderm-Acoustic; if not, write to the Free Software
+//'Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+
 using System.ComponentModel;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using Pachyderm_Noise_Control;
 
 namespace Pachyderm.Desktop.Noise;
 
@@ -73,7 +92,7 @@ internal static class DuctMcpTools
             BandsHz = new[] { 63, 125, 250, 500, 1000, 2000, 4000, 8000 },
             RoomSurfaceOrder = new[] { "Floor", "Ceiling", "Wall -Y", "Wall +X", "Wall +Y", "Wall -X" },
             RoomMaterialPresets = RoomTraceInput.MaterialPresets.Select((preset, index) => new { Index = index, preset.Name, preset.Absorption, preset.Scattering }),
-            Components = kinds.Select(kind =>
+            Components = kinds.Where(kind => kind != Component.Vav || VavCatalog.HasBundledCatalog).Select(kind =>
             {
                 var defaults = Worksheet.CreateStep(1, kind, "");
                 var properties = TypeDescriptor.GetProperties(defaults);
