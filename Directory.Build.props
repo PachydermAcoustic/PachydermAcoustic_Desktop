@@ -14,6 +14,7 @@
     <UniversalProject>$(MSBuildThisFileDirectory)..\..\PachydermAcoustic_Core\Pachyderm_Acoustic_Universal\Pachyderm_Acoustic_Universal\Pachyderm_Acoustic_Universal.csproj</UniversalProject>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="General_Public_License.txt;ThirdParty/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Compile Include="$(MSBuildThisFileDirectory)DesktopApplication.cs" Link="DesktopApplication.cs" />
     <ProjectReference Include="$(UniversalProject)" AdditionalProperties="UseRhinoEto=false" />
     <PackageReference Include="Eto.Forms" Version="2.8.3" />
