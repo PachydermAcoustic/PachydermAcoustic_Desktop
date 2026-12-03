@@ -12,6 +12,7 @@
   <ItemGroup>
     <EmbeddedResource Include="ViewportShaders/*" LogicalName="ViewportShaders.%(Filename)%(Extension)" />
     <None Remove="GrasshopperWorksheet.ghx" />
+    <EmbeddedResource Include="GrasshopperWorksheet.ghx" LogicalName="GrasshopperWorksheet.ghx" />
     <PackageReference Include="Eto.Veldrid" Version="0.2.0" />
     <PackageReference Include="Eto.Veldrid.Wpf" Version="0.2.0" Condition="'$(DesktopPlatform)' == 'Windows'" />
     <PackageReference Include="Eto.Veldrid.Gtk" Version="0.2.0" Condition="'$(DesktopPlatform)' == 'Linux'" />

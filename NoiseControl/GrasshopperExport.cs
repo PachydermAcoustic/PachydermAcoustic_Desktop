@@ -25,6 +25,9 @@ internal static class GrasshopperExport
 {
     internal static void Save(string path, IReadOnlyList<Step> ordered)
     {
+        if (!string.Equals(System.IO.Path.GetExtension(path), ".ghx", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Use the .ghx extension for a Grasshopper 1 worksheet.");
+
         // Preserve the document and parameter structure written by Grasshopper 1.
         using var resource = typeof(GrasshopperExport).Assembly.GetManifestResourceStream("GrasshopperWorksheet.ghx")
             ?? throw new InvalidOperationException("The Grasshopper worksheet template is missing.");
