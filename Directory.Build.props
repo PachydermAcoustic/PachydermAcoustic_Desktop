@@ -5,6 +5,8 @@
     <DesktopPlatform Condition="'$(DesktopPlatform)' == ''">Linux</DesktopPlatform>
     <TargetFramework>net7.0</TargetFramework>
     <TargetFramework Condition="'$(DesktopPlatform)' == 'Windows'">net7.0-windows</TargetFramework>
+    <DesktopEtoVersion Condition="'$(DesktopPlatform)' == 'Windows'">2.12.0</DesktopEtoVersion>
+    <DesktopEtoVersion Condition="'$(DesktopEtoVersion)' == ''">2.8.3</DesktopEtoVersion>
     <UseWPF Condition="'$(DesktopPlatform)' == 'Windows'">true</UseWPF>
     <MacBuildBundle Condition="'$(DesktopPlatform)' == 'macOS' and !$([MSBuild]::IsOSPlatform('OSX'))">false</MacBuildBundle>
     <MacBundleRuntimeIdentifiers Condition="'$(DesktopPlatform)' == 'macOS' and '$(MacBundleRuntimeIdentifiers)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">$(NETCoreSdkRuntimeIdentifier)</MacBundleRuntimeIdentifiers>
@@ -17,8 +19,8 @@
     <Content Include="General_Public_License.txt;ThirdParty/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Compile Include="$(MSBuildThisFileDirectory)DesktopApplication.cs" Link="DesktopApplication.cs" />
     <ProjectReference Include="$(UniversalProject)" AdditionalProperties="UseRhinoEto=false" />
-    <PackageReference Include="Eto.Forms" Version="2.8.3" />
-    <PackageReference Include="Eto.Platform.Wpf" Version="2.8.3" Condition="'$(DesktopPlatform)' == 'Windows'" />
+    <PackageReference Include="Eto.Forms" Version="$(DesktopEtoVersion)" />
+    <PackageReference Include="Eto.Platform.Wpf" Version="$(DesktopEtoVersion)" Condition="'$(DesktopPlatform)' == 'Windows'" />
     <PackageReference Include="Eto.Platform.Gtk" Version="2.8.3" Condition="'$(DesktopPlatform)' == 'Linux'" />
     <PackageReference Include="Eto.Platform.Mac64" Version="2.8.3" Condition="'$(DesktopPlatform)' == 'macOS'" />
   </ItemGroup>

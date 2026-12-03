@@ -16,14 +16,14 @@ This application uses Pachyderm Acoustic Universal and Hare (GNU GPL, version 3
 or any later version). Third-party components retain their own licenses.
 
 Math.NET Numerics 5.0.0 - MIT License.
-Eto.Forms and the Eto WPF, GTK and Mac64 platform backends 2.8.3 - BSD-3-Clause.
+Eto.Forms and Eto.Platform.Wpf 2.12.0 on Windows, and Eto.Forms and the Eto
+GTK and Mac64 backends 2.8.3 on Linux and macOS - BSD-3-Clause.
 ScottPlot 5.1.59 - MIT License.
 SkiaSharp, SkiaSharp.HarfBuzz and SkiaSharp native assets 3.119.0 - MIT License.
 HarfBuzzSharp and its native assets 8.3.1.1 - MIT License.
 HDF.PInvoke.1.10 1.10.612 and bundled HDF5 - HDF Group license (see ThirdParty/HDF5-COPYING.txt).
 Microsoft Windows API Code Pack Core/Shell 1.1.4 - see the license URL in the
 package inventory below; these are dependencies of Eto's WPF backend.
-Extended.Wpf.Toolkit 3.6.0 - Microsoft Public License (MS-PL), used on Windows.
 
 FFTW is used for Fourier transforms under the GNU GPL, version 2 or later.
 The FFTWSharp wrapper in Universal credits Tamasz Szalay; that attribution
@@ -39,14 +39,9 @@ Identical license texts are retained once; SkiaSharp-LICENSE.txt also covers
 the HarfBuzzSharp packages. Platform-specific packages apply only to their
 respective builds.
 
-The inherited Extended.Wpf.Toolkit MS-PL issue remains documented in
-ThirdParty/Extended.Wpf.Toolkit-MS-PL.txt and, for NoiseControl, ThirdParty/README.md.
-Adding these notices does not resolve that existing Windows dependency issue.
-
-Restored package license inventory (Windows; package ID/version | license | upstream URL):
-Eto.Forms/2.8.3 | Eto-LICENSE.txt | https://aka.ms/deprecateLicenseUrl
-Eto.Platform.Wpf/2.8.3 | Eto-LICENSE.txt | https://aka.ms/deprecateLicenseUrl
-Extended.Wpf.Toolkit/3.6.0 | MS-PL | https://licenses.nuget.org/MS-PL
+Package license inventory (Windows; package ID/version | license | upstream URL):
+Eto.Forms/2.12.0 | Eto-LICENSE.txt | https://aka.ms/deprecateLicenseUrl
+Eto.Platform.Wpf/2.12.0 | Eto-LICENSE.txt | https://aka.ms/deprecateLicenseUrl
 HarfBuzzSharp/8.3.1.1 | MIT | https://licenses.nuget.org/MIT
 HarfBuzzSharp.NativeAssets.Linux/8.3.1.1 | MIT | https://licenses.nuget.org/MIT
 HarfBuzzSharp.NativeAssets.macOS/8.3.1.1 | MIT | https://licenses.nuget.org/MIT

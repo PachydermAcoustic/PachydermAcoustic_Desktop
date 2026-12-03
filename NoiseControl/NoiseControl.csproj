@@ -14,11 +14,23 @@
     <None Remove="GrasshopperWorksheet.ghx" />
     <EmbeddedResource Include="GrasshopperWorksheet.ghx" LogicalName="GrasshopperWorksheet.ghx" />
     <PackageReference Include="Eto.Veldrid" Version="0.2.0" />
-    <PackageReference Include="Eto.Veldrid.Wpf" Version="0.2.0" Condition="'$(DesktopPlatform)' == 'Windows'" />
     <PackageReference Include="Eto.Veldrid.Gtk" Version="0.2.0" Condition="'$(DesktopPlatform)' == 'Linux'" />
     <PackageReference Include="Eto.Veldrid.Mac64" Version="0.2.0" Condition="'$(DesktopPlatform)' == 'macOS'" />
     <PackageReference Include="Veldrid.SPIRV" Version="1.0.15" />
   </ItemGroup>
+  <ItemGroup Condition="'$(DesktopPlatform)' == 'Windows'">
+    <!-- Use the upstream adapter DLL without restoring its obsolete Xceed dependency. -->
+    <PackageDownload Include="Eto.Veldrid.Wpf" Version="[0.2.0]" />
+  </ItemGroup>
+  <Target Name="ResolveEtoVeldridWpf" BeforeTargets="ResolveAssemblyReferences" Condition="'$(DesktopPlatform)' == 'Windows'">
+    <ItemGroup>
+      <_EtoPackageFolder Include="$(NuGetPackageFolders)" />
+      <_EtoVeldridWpfDll Include="@(_EtoPackageFolder->'%(FullPath)\eto.veldrid.wpf\0.2.0\lib\net6.0-windows7.0\Eto.Veldrid.Wpf.dll')" />
+      <_EtoVeldridWpfDll Remove="@(_EtoVeldridWpfDll)" Condition="!Exists('%(_EtoVeldridWpfDll.Identity)')" />
+      <Reference Include="@(_EtoVeldridWpfDll)" />
+    </ItemGroup>
+    <Error Condition="'@(_EtoVeldridWpfDll)' == ''" Text="Restore the Eto.Veldrid.Wpf adapter before building Noise Control." />
+  </Target>
   <Import Project="..\Plotting.props" />
   <!-- A separate .NET 8 host keeps ASP.NET out of the .NET 7 desktop and libraries. -->
   <Target Name="BuildMcpHttpsHost" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">

@@ -4,15 +4,13 @@ The Noise Control viewport uses Eto.Veldrid 0.2.0, Veldrid 4.9.0 and Veldrid.SPI
 
 The platform handlers are Eto.Veldrid.Wpf on Windows, Eto.Veldrid.Mac64 on macOS, and Eto.Veldrid.Gtk on Linux. All are part of the Eto.Veldrid project.
 
-## Inherited WPF license issue
+## Windows viewport adapter
 
-Eto.Platform.Wpf 2.8.3 already depends on Extended.Wpf.Toolkit 3.6.0. Eto.Veldrid.Wpf 0.2.0 also pins that version. Extended.Wpf.Toolkit 3.6.0 declares the Microsoft Public License (MS-PL). The Free Software Foundation lists MS-PL as incompatible with the GNU GPL. This inherited dependency requires resolution before declaring the full Windows distribution GPLv3-compatible. These notices document the dependency and preserve its license. They do not resolve that incompatibility.
+Noise Control uses the original MIT-licensed Eto.Veldrid.Wpf 0.2.0 DLL with Eto's WPF 2.12 backend. The adapter DLL has no Xceed assembly reference. The build uses it directly to avoid the older Xceed dependency declared by its NuGet package.
 
 Sources:
 - https://github.com/picoe/Eto.Veldrid
 - https://github.com/veldrid/veldrid
 - https://github.com/veldrid/veldrid-spirv
-- https://www.nuget.org/packages/Eto.Platform.Wpf/2.8.3
+- https://github.com/picoe/Eto/releases/tag/2.12.0
 - https://www.nuget.org/packages/Eto.Veldrid.Wpf/0.2.0
-- https://www.nuget.org/packages/Extended.Wpf.Toolkit/3.6.0
-- https://www.gnu.org/licenses/license-list.html#ms-pl
